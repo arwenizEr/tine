@@ -35,7 +35,13 @@ pub struct Isolated {
     /// Caio's token when the tab can reach it on `caio::NETWORK`; the tab gets
     /// CAIO_MCP_URL and CAIO_HTTP_TOKEN to point its agents there.
     pub caio: Option<String>,
+    /// Docker sizes such as "4g" and "2"; None leaves the limit to Docker's VM.
+    pub memory: Option<String>,
+    pub cpus: Option<f64>,
 }
+
+/// Enough for parallel builds; a fork bomb stops here instead of taking Docker's VM down.
+const PIDS: &str = "4096";
 
 /// A running isolated tab: what ends it, and the image it is saved as when `keep` is on.
 #[derive(Clone)]
@@ -393,6 +399,19 @@ pub fn isolated_args(
         a.insert(2, "--rm".into());
     }
     a.push(format!("{OWNER}={pid}"));
+    a.extend(["--pids-limit", PIDS, "--security-opt", "no-new-privileges"].map(String::from));
+    if let Some(m) = &iso.memory {
+        // The same for swap, or the container would get as much again there.
+        a.extend([
+            "--memory".into(),
+            m.clone(),
+            "--memory-swap".into(),
+            m.clone(),
+        ]);
+    }
+    if let Some(c) = iso.cpus {
+        a.extend(["--cpus".into(), c.to_string()]);
+    }
     a.extend([
         "-w".into(),
         WORK.into(),
@@ -666,6 +685,8 @@ mod tests {
             network: false,
             keep: false,
             caio: None,
+            memory: None,
+            cpus: None,
         };
         let (a, name) = isolated_args(&dir.0, Path::new("/nonexistent-home"), None, &iso).unwrap();
         let s = a.join(" ");
@@ -691,6 +712,8 @@ mod tests {
             network,
             keep: false,
             caio: Some("t0k3n".into()),
+            memory: None,
+            cpus: None,
         };
         let off = isolated_args(&dir.0, Path::new("/x"), None, &with_caio(false))
             .unwrap()
@@ -722,6 +745,8 @@ mod tests {
             network: true,
             keep: false,
             caio: None,
+            memory: None,
+            cpus: None,
         };
         assert_eq!(
             isolated_args(&dir.0, Path::new("/x"), None, &bad)

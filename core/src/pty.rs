@@ -672,6 +672,8 @@ mod tests {
             network: false,
             keep: false,
             caio: None,
+            memory: Some("256m".into()),
+            cpus: Some(1.5),
         };
         let id = mgr
             .spawn_shell(
@@ -698,6 +700,11 @@ mod tests {
                 "[ -z \"${CARGO+x}\" ]; echo env=$?",
                 "[ -z \"${TINE_TOKEN+x}\" ]; echo token=$?",
                 "[ \"$(id -u)\" = 0 ]; echo root=$?",
+                "[ \"$(cat /sys/fs/cgroup/pids.max)\" = 4096 ]; echo pids=$?",
+                "[ \"$(cat /sys/fs/cgroup/memory.max)\" = 268435456 ]; echo memory=$?",
+                "[ \"$(cat /sys/fs/cgroup/memory.swap.max)\" = 0 ]; echo swap=$?",
+                "[ \"$(cat /sys/fs/cgroup/cpu.max)\" = '150000 100000' ]; echo cpu=$?",
+                "grep -q 'NoNewPrivs:.*1' /proc/self/status; echo nnp=$?",
             ]
             .join("\n"),
         )
@@ -716,7 +723,9 @@ mod tests {
                 .take_while(char::is_ascii_digit)
                 .collect::<String>()
         };
-        for zero in ["work", "env", "token", "root"] {
+        for zero in [
+            "work", "env", "token", "root", "pids", "memory", "swap", "cpu", "nnp",
+        ] {
             assert_eq!(code(zero), "0", "{zero}: {text:?}");
         }
         for denied in ["users", "hook", "net"] {
@@ -775,6 +784,8 @@ mod tests {
                 network: false,
                 keep: true,
                 caio: None,
+                memory: None,
+                cpus: None,
             };
             let id = mgr
                 .spawn_shell(
@@ -867,6 +878,8 @@ mod tests {
                 network,
                 keep: false,
                 caio: Some(caio.token().to_string()),
+                memory: None,
+                cpus: None,
             };
             let id = mgr
                 .spawn_shell(

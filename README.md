@@ -113,6 +113,7 @@ This protects against mistakes and careless tools, not against code written to b
 - No environment variables from your Mac reach the container, so no API keys or tokens either.
 - `.git/hooks` and `.git/config` of the folder are read-only inside.
 - `network = false` under `[sandbox]` cuts the network; `image = "..."` picks another image with bash.
+- Each tab is held to 4096 processes and cannot gain privileges through setuid programs, so a fork bomb stays in the tab. `memory = "4g"` and `cpus = 2` under `[sandbox]` limit those too; unset, a tab can use all that Docker's VM has.
 - Closing the tab removes the container. Containers left by a crashed tine are removed when tine starts.
 - What you install is gone when the tab closes, unless `keep = true` under `[sandbox]`: then each folder's container is saved as an image when its tab ends and the next isolated tab there starts from it. **Reset Isolated Tabs Here** goes back to the plain image.
 
