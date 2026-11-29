@@ -1,3 +1,4 @@
+import type { Blocked } from "../ipc.ts";
 import { signal } from "../signal.ts";
 
 /**
@@ -13,7 +14,8 @@ export type Activity = "idle" | "busy" | "attention" | "waiting";
  */
 export type SandboxKind = "restricted" | "isolated";
 export type TabSandbox = { kind: SandboxKind; root: string };
-export type Tab = { id: number; title: string; cwd: string | null; activity: Activity; sandbox: TabSandbox | null };
+/** `blocked`: what the sandbox kept a restricted tab from doing, each thing once. */
+export type Tab = { id: number; title: string; cwd: string | null; activity: Activity; sandbox: TabSandbox | null; blocked: readonly Blocked[] };
 
 export const tabs = signal<Tab[]>([]);
 export const activeTabId = signal<number | null>(null);
@@ -28,6 +30,8 @@ export const setTabTitle = (id: number, title: string) => update(id, { title });
 export function setTabCwd(id: number, cwd: string): void {
   if (tabs.get().find((t) => t.id === id)?.cwd !== cwd) update(id, { cwd });
 }
+
+export const setTabBlocked = (id: number, blocked: readonly Blocked[]) => update(id, { blocked });
 
 export function setTabActivity(id: number, activity: Activity): void {
   if (tabs.get().find((t) => t.id === id)?.activity !== activity) update(id, { activity });

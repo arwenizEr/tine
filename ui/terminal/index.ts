@@ -4,14 +4,14 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { SearchAddon } from "@xterm/addon-search";
-import { closeWindow, fsStat, notify, onFileDrop, onPtyExit, openUrl, ptyKill, ptyResize, ptySpawn, ptyWrite, sandboxFolders } from "../ipc.ts";
+import { closeWindow, fsStat, notify, onFileDrop, onPtyExit, onSandboxBlocked, openUrl, ptyKill, ptyResize, ptySpawn, ptyWrite, sandboxFolders, type Blocked } from "../ipc.ts";
 import { toast } from "../components/toast.ts";
 import { notification } from "./marks.ts";
 import { findPathLinks, isInside, parseOsc7, PATH_MIME, rebase, resolve, shellQuote } from "../paths.ts";
 import { commands } from "../state/commands.ts";
 import { openDoc, selected } from "../state/files.ts";
 import { settings } from "../state/settings.ts";
-import { activeCwd, activeTabId, type Activity, type SandboxKind, setTabActivity, splitPair, setTabCwd, setTabTitle, type TabSandbox, tabs } from "../state/tabs.ts";
+import { activeCwd, activeTabId, type Activity, type SandboxKind, setTabActivity, setTabBlocked, splitPair, setTabCwd, setTabTitle, type TabSandbox, tabs } from "../state/tabs.ts";
 import { Blocks } from "./blocks.ts";
 import { mountSearch } from "./search.ts";
 import { mountTabBar } from "./tabbar.ts";
@@ -182,6 +182,20 @@ export function mount(root: HTMLElement): TerminalActions {
   const unsubFolders = settings.subscribe(() => void (foldersLoaded = loadFolders()));
   const sandboxedFolder = (p: string) => folders.find((f) => isInside(f, p));
 
+  // By pty: the first reports can arrive before ptySpawn has answered.
+  const blockedByPty = new Map<number, Blocked[]>();
+  const showBlocked = (s: Session) => {
+    const list = blockedByPty.get(s.ptyId ?? -1);
+    if (!list) return;
+    const first = tabs.get().find((t) => t.id === s.id)?.blocked.length === 0;
+    setTabBlocked(s.id, [...list]);
+    if (first) toast(`🔒 Blocked: ${list[0].process}, ${list[0].operation} ${list[0].target}. “Show What Was Blocked” in the palette says what would allow it.`);
+  };
+  const blockedListener = onSandboxBlocked((ptyId, b) => {
+    blockedByPty.set(ptyId, [...(blockedByPty.get(ptyId) ?? []), b]);
+    for (const s of sessions.values()) if (s.ptyId === ptyId) showBlocked(s);
+  });
+
   const create = async (cwd?: string, beside?: number, kind?: SandboxKind) => {
     await foldersLoaded;
     if (!kind && cwd && sandboxedFolder(cwd)) kind = "restricted";
@@ -228,7 +242,7 @@ export function mount(root: HTMLElement): TerminalActions {
 
     const session: Session = { id, term, fit, search: searchAddon, blocks: new Blocks(term, token), el, ptyId: null };
     sessions.set(id, session);
-    tabs.set([...tabs.get(), { id, title: "shell", cwd: cwd ?? null, activity: "idle", sandbox }]);
+    tabs.set([...tabs.get(), { id, title: "shell", cwd: cwd ?? null, activity: "idle", sandbox, blocked: [] }]);
 
     // Activity marks: busy while the program prints on its own, attention when a long run ends unseen.
     let lastInput = 0;
@@ -306,6 +320,7 @@ export function mount(root: HTMLElement): TerminalActions {
       return;
     }
     session.ptyId = ptyId;
+    showBlocked(session);
     // shortcut: onBinary (legacy X10 mouse beyond column 95) is not forwarded; add if an app needs it.
     term.onData((data) => void ptyWrite(ptyId, data).catch(() => {}));
     term.onResize(({ cols, rows }) => void ptyResize(ptyId, cols, rows).catch(() => {}));
@@ -498,6 +513,7 @@ export function mount(root: HTMLElement): TerminalActions {
       unsubSave.forEach((u) => u());
       removeEventListener("focus", onWindowFocus);
       resizeObserver.disconnect();
+      void blockedListener.then((unlisten) => unlisten());
       void exitListener.then((unlisten) => unlisten());
       void dropListener.then((unlisten) => unlisten());
       for (const id of [...sessions.keys()]) close(id);

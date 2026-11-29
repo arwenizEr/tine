@@ -1,3 +1,4 @@
+mod blocked;
 mod caio;
 mod error;
 mod fs;
@@ -32,6 +33,13 @@ fn abs(path: &str) -> Result<&Path, AppError> {
 struct PtyExit {
     pty_id: u32,
     code: Option<i32>,
+}
+
+#[derive(Clone, Serialize)]
+struct SandboxBlocked {
+    pty_id: u32,
+    #[serde(flatten)]
+    blocked: blocked::Blocked,
 }
 
 #[derive(Clone, Serialize)]
@@ -125,6 +133,7 @@ fn restricted_policy(
         secrets,
         sockets,
         env: vec![("HOME".into(), private_home.into())],
+        tab: None,
     })
 }
 
@@ -344,6 +353,14 @@ async fn pty_spawn(
             if s.caio.path.is_some() {
                 policy.local_ports.push(caio::PORT);
             }
+            // Started by the first restricted tab. Without it the tab works the same, unreported.
+            static WATCH: std::sync::Once = std::sync::Once::new();
+            let handle = app.clone();
+            WATCH.call_once(|| {
+                let _ = blocked::watch(move |pty_id, blocked| {
+                    let _ = handle.emit("sandbox-blocked", SandboxBlocked { pty_id, blocked });
+                });
+            });
             Some(sandbox::Sandbox::Restricted(policy))
         }
         Some("isolated") => {
