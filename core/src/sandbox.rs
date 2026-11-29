@@ -69,6 +69,8 @@ pub struct Policy {
     pub sockets: Vec<PathBuf>,
     /// Set in the shell's environment.
     pub env: Vec<(String, OsString)>,
+    /// The tab (pty id) whose tag the deny rules carry, for `blocked::watch`.
+    pub tab: Option<u32>,
 }
 
 /// Folders a restricted tab may not start in: writing there could change what runs outside
@@ -166,7 +168,12 @@ fn profile(policy: &Policy, repos: &[PathBuf]) -> (String, Vec<(String, PathBuf)
     let git = list("H", &hooks, "subpath") + &list("C", &configs, "literal");
 
     // Later rules win in Seatbelt, so each deny comes after the allow it narrows.
-    let mut p = String::from("(version 1)\n(allow default)\n(deny file-write*)\n");
+    // Every deny carries the tab's tag, so what it blocks can be told from the log.
+    let m = policy
+        .tab
+        .map(|id| format!(" (with message \"{}\")", crate::blocked::tag(id)))
+        .unwrap_or_default();
+    let mut p = format!("(version 1)\n(allow default)\n(deny file-write*{m})\n");
     p += &format!(
         "(allow file-write* (subpath (param \"CWD\")){writable}\n  \
          (literal \"/dev/null\") (literal \"/dev/zero\") (literal \"/dev/tty\") \
@@ -177,29 +184,33 @@ fn profile(policy: &Policy, repos: &[PathBuf]) -> (String, Vec<(String, PathBuf)
     // git outside the sandbox. Repos made in the sandbox (git init, clone) are its own.
     // An empty filter list would deny every write.
     if !(git.is_empty() && deny_write.is_empty()) {
-        p += &format!("(deny file-write*{git}{deny_write})\n");
+        p += &format!("(deny file-write*{git}{deny_write}{m})\n");
     }
     if !deny_read.is_empty() {
-        p += &format!("(deny file-read*{deny_read})\n");
+        p += &format!("(deny file-read*{deny_read}{m})\n");
     }
     // Ways to get a program outside the sandbox to act for this one.
-    p += "(deny process-exec (literal \"/usr/bin/open\") (literal \"/usr/bin/osascript\") \
-          (literal \"/usr/bin/osacompile\") (literal \"/bin/launchctl\"))\n\
-          (deny appleevent-send)\n\
-          (deny mach-lookup (global-name \"com.apple.coreservices.launchservicesd\"))\n";
+    p += &format!(
+        "(deny process-exec (literal \"/usr/bin/open\") (literal \"/usr/bin/osascript\") \
+         (literal \"/usr/bin/osacompile\") (literal \"/bin/launchctl\"){m})\n\
+         (deny appleevent-send{m})\n\
+         (deny mach-lookup (global-name \"com.apple.coreservices.launchservicesd\"){m})\n"
+    );
     if !policy.secrets {
-        p += "(deny process-exec (literal \"/usr/bin/security\"))\n\
-              (deny mach-lookup (global-name \"com.apple.SecurityServer\"))\n";
+        p += &format!(
+            "(deny process-exec (literal \"/usr/bin/security\"){m})\n\
+             (deny mach-lookup (global-name \"com.apple.SecurityServer\"){m})\n"
+        );
     }
     if policy.network {
         // Local sockets reach the Docker daemon, ssh-agent and the like; DNS still needs one.
-        p += "(deny network-outbound (remote unix-socket))\n\
-              (allow network-outbound (remote unix-socket (path-literal \"/private/var/run/mDNSResponder\")))\n";
+        p += &format!("(deny network-outbound (remote unix-socket){m})\n");
+        p += "(allow network-outbound (remote unix-socket (path-literal \"/private/var/run/mDNSResponder\")))\n";
         if !sockets.is_empty() {
             p += &format!("(allow network-outbound (remote unix-socket{sockets}))\n");
         }
     } else {
-        p += "(deny network*)\n";
+        p += &format!("(deny network*{m})\n");
         // Numbers, not paths: nothing a setting holds can become profile text here.
         for port in &policy.local_ports {
             p += &format!("(allow network-outbound (remote ip \"localhost:{port}\"))\n");

@@ -2,7 +2,7 @@ import * as filetree from "./filetree/index.ts";
 import { mountBadge } from "./git/badge.ts";
 import { startFollow } from "./git/follow.ts";
 import * as gitPanel from "./git/index.ts";
-import { confirmDialog, errorMessage, fsWatch, isolatedReset, sandboxHomeReset, offerFullDiskAccess, onFsChanged, onMenu, openFullDiskAccessSettings, openInEditor, pickFolder, settingsLoad, type Settings } from "./ipc.ts";
+import { caioNote, confirmDialog, errorMessage, fsWatch, isolatedReset, sandboxHomeReset, offerFullDiskAccess, onFsChanged, onMenu, openFullDiskAccessSettings, openInEditor, pickFolder, settingsLoad, type Settings } from "./ipc.ts";
 import { buildKeymap, keyAction, type KeyAction, type Keymap } from "./keys.ts";
 import { mountPalette } from "./palette/index.ts";
 import { dirname, hasControlChars } from "./paths.ts";
@@ -11,7 +11,8 @@ import { activeDocId, docs, openDoc, selected, treeRoot } from "./state/files.ts
 import { followMode, isCompact, sidebarVisible, viewerMode, viewerVisible } from "./state/layout.ts";
 import { gitState, repo, sidebarView } from "./state/git.ts";
 import { settings, settingsPath } from "./state/settings.ts";
-import { activeCwd } from "./state/tabs.ts";
+import { activeCwd, activeTabId, tabs } from "./state/tabs.ts";
+import { blockedMarkdown } from "./blocked.ts";
 import * as terminal from "./terminal/index.ts";
 import { watch } from "./signal.ts";
 import { openSettings } from "./components/settings.ts";
@@ -165,6 +166,18 @@ export function mountApp(root: HTMLElement): () => void {
         else toast("No folder yet: wait for the shell prompt, then try again.");
       },
     })),
+    {
+      label: "Show What Was Blocked",
+      run: async () => {
+        const tab = tabs.get().find((t) => t.id === activeTabId.get());
+        if (tab?.sandbox?.kind !== "restricted") return toast("Only restricted tabs on macOS report what was blocked.");
+        try {
+          openDoc(await caioNote(blockedMarkdown(tab.sandbox.root, tab.blocked)), "file", { preview: true, focus: true });
+        } catch (e) {
+          toast(errorMessage(e));
+        }
+      },
+    },
     {
       label: "Reset Sandbox Home…",
       run: async () => {

@@ -22,8 +22,8 @@ export function mountTabBar(
         const label = document.createElement("span");
         label.className = "tab-title";
         const sb = tab.sandbox;
-        label.textContent = sb ? `${sb.kind === "restricted" ? "🔒" : "📦"} ${tab.title}` : tab.title;
-        if (sb?.kind === "restricted") el.title = `${tab.title}\nRestricted: writes only to ${sb.root}`;
+        label.textContent = sb ? `${sb.kind === "restricted" ? "🔒" : "📦"}${tab.blocked.length || ""} ${tab.title}` : tab.title;
+        if (sb?.kind === "restricted") el.title = `${tab.title}\nRestricted: writes only to ${sb.root}${tab.blocked.length ? `\nBlocked: ${tab.blocked.length} (Show What Was Blocked, in the palette)` : ""}`;
         if (sb?.kind === "isolated") el.title = `${tab.title}\nIsolated container: sees only ${sb.root}, as /work`;
         const activity = document.createElement("span");
         activity.className = `tab-activity ${tab.activity}`;
