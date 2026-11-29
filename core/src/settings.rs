@@ -41,6 +41,9 @@ pub struct Sandbox {
     pub local_ports: Vec<u16>,
     /// Image for isolated tabs; it needs bash.
     pub image: Option<String>,
+    /// Limits for one isolated tab: a Docker size ("4g") and a number of CPUs.
+    pub memory: Option<String>,
+    pub cpus: Option<f64>,
     /// Isolated tabs keep what was installed in them, per folder.
     pub keep: Option<bool>,
     /// Lets tools use your keys: the keychain, ssh-agent and SANDBOX_DENY_READ.
@@ -126,6 +129,8 @@ const TEMPLATE: &str = r#"# tine settings. Saved changes apply at once; delete a
 # network = true
 # local_ports = [3920]       # restricted tabs reach these on localhost even with network off
 # image = "debian:stable-slim"  # isolated tabs; needs bash
+# memory = "4g"            # limits for each isolated tab; unset: what Docker's VM has
+# cpus = 2
 # keep = false               # true: isolated tabs keep what you install, per folder
 # secrets = false            # true: tools may use the keychain, ssh-agent, ~/.ssh, ~/.aws, ...
 # writable = []              # real folders writable besides the tab's
@@ -222,6 +227,23 @@ fn parse(text: &str) -> Result<Settings, AppError> {
         return Err(AppError::new(
             "invalid_settings",
             format!("sandbox.image must be an image name, not \"{image}\""),
+        ));
+    }
+    if let Some(m) = &settings.sandbox.memory {
+        let digits = m.strip_suffix(['m', 'g']).unwrap_or("");
+        if !digits.parse::<u32>().is_ok_and(|n| n > 0) || digits.starts_with('+') {
+            return Err(AppError::new(
+                "invalid_settings",
+                format!("sandbox.memory must be a size such as \"512m\" or \"4g\", not \"{m}\""),
+            ));
+        }
+    }
+    if let Some(c) = settings.sandbox.cpus
+        && !(0.01..=1024.0).contains(&c)
+    {
+        return Err(AppError::new(
+            "invalid_settings",
+            format!("sandbox.cpus must be between 0.01 and 1024, not {c}"),
         ));
     }
     if let Some(p) = &settings.caio.path
@@ -415,6 +437,11 @@ mod tests {
             "[sandbox]\nlocal_ports = [0]",
             "[caio]\npath = \"projects/compactaio\"",
             "[sandbox]\nlocal_ports = [70000]",
+            "[sandbox]\nmemory = \"lots\"",
+            "[sandbox]\nmemory = \"0g\"",
+            "[sandbox]\nmemory = \"--privileged\"",
+            "[sandbox]\ncpus = 0",
+            "[sandbox]\ncpus = nan",
             "[sandbox]\nimage = \"--privileged\"",
         ] {
             std::fs::write(&path, bad).unwrap();
