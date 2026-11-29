@@ -38,6 +38,8 @@ pub struct Isolated {
     /// Docker sizes such as "4g" and "2"; None leaves the limit to Docker's VM.
     pub memory: Option<String>,
     pub cpus: Option<f64>,
+    /// Published on 127.0.0.1, so a server in the tab can be opened on this machine.
+    pub ports: Vec<u16>,
 }
 
 /// Enough for parallel builds; a fork bomb stops here instead of taking Docker's VM down.
@@ -460,6 +462,12 @@ pub fn isolated_args(
         (false, true) => &[crate::caio::NETWORK],
         (false, false) => &["none"],
     };
+    // A container without the outside network cannot publish anything.
+    if iso.network {
+        for port in &iso.ports {
+            a.extend(["-p".into(), format!("127.0.0.1:{port}:{port}")]);
+        }
+    }
     for n in networks {
         a.extend(["--network".into(), n.to_string()]);
     }
@@ -698,6 +706,7 @@ mod tests {
             caio: None,
             memory: None,
             cpus: None,
+            ports: vec![],
         };
         let (a, name) = isolated_args(&dir.0, Path::new("/nonexistent-home"), None, &iso).unwrap();
         let s = a.join(" ");
@@ -725,6 +734,7 @@ mod tests {
             caio: Some("t0k3n".into()),
             memory: None,
             cpus: None,
+            ports: vec![3000],
         };
         let off = isolated_args(&dir.0, Path::new("/x"), None, &with_caio(false))
             .unwrap()
@@ -751,6 +761,9 @@ mod tests {
             "{on}"
         );
 
+        assert!(on.contains("-p 127.0.0.1:3000:3000 "), "{on}");
+        assert!(!off.contains("127.0.0.1"), "{off}");
+
         let bad = Isolated {
             image: "--privileged".into(),
             network: true,
@@ -758,6 +771,7 @@ mod tests {
             caio: None,
             memory: None,
             cpus: None,
+            ports: vec![],
         };
         assert_eq!(
             isolated_args(&dir.0, Path::new("/x"), None, &bad)

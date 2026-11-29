@@ -1,6 +1,6 @@
 use crate::error::AppError;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// User settings from one TOML file. Every field is optional; missing ones keep the defaults.
@@ -46,6 +46,8 @@ pub struct Sandbox {
     /// Limits for one isolated tab: a Docker size ("4g") and a number of CPUs.
     pub memory: Option<String>,
     pub cpus: Option<f64>,
+    /// Ports of isolated tabs published on 127.0.0.1.
+    pub ports: BTreeSet<u16>,
     /// Isolated tabs keep what was installed in them, per folder.
     pub keep: Option<bool>,
     /// Lets tools use your keys: the keychain, ssh-agent and SANDBOX_DENY_READ.
@@ -141,6 +143,7 @@ const TEMPLATE: &str = r#"# tine settings. Saved changes apply at once; delete a
 # image = "debian:stable-slim"  # isolated tabs; needs bash
 # memory = "4g"            # limits for each isolated tab; unset: what Docker's VM has
 # cpus = 2
+# ports = [3000]            # isolated tabs: open a server there as localhost:3000
 # keep = false               # true: isolated tabs keep what you install, per folder
 # secrets = false            # true: tools may use the keychain, ssh-agent, ~/.ssh, ~/.aws, ...
 # writable = []              # real folders writable besides the tab's
@@ -264,10 +267,10 @@ fn parse(text: &str) -> Result<Settings, AppError> {
             format!("caio.path must start with / or ~/, not \"{p}\""),
         ));
     }
-    if settings.sandbox.local_ports.contains(&0) {
+    if settings.sandbox.local_ports.contains(&0) || settings.sandbox.ports.contains(&0) {
         return Err(AppError::new(
             "invalid_settings",
-            "sandbox.local_ports cannot hold 0",
+            "sandbox.local_ports and sandbox.ports cannot hold 0",
         ));
     }
     let hosts = &settings.sandbox.allow_hosts;
@@ -460,6 +463,7 @@ mod tests {
             "[sandbox]\ndeny_read = [\"~user/x\"]",
             "[sandbox]\nnetwork = \"off\"",
             "[sandbox]\nlocal_ports = [0]",
+            "[sandbox]\nports = [0]",
             "[caio]\npath = \"projects/compactaio\"",
             "[sandbox]\nlocal_ports = [70000]",
             "[sandbox]\nallow_hosts = [\"https://x.y\"]",
