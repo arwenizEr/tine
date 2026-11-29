@@ -11,7 +11,7 @@ import { activeDocId, docs, openDoc, selected, treeRoot } from "./state/files.ts
 import { followMode, isCompact, sidebarVisible, viewerMode, viewerVisible } from "./state/layout.ts";
 import { gitState, repo, sidebarView } from "./state/git.ts";
 import { settings, settingsPath } from "./state/settings.ts";
-import { activeCwd, activeTabId, tabs } from "./state/tabs.ts";
+import { activeCwd, activeTabId, moveActiveTab, tabs } from "./state/tabs.ts";
 import { blockedMarkdown } from "./blocked.ts";
 import * as terminal from "./terminal/index.ts";
 import { watch } from "./signal.ts";
@@ -225,6 +225,8 @@ export function mountApp(root: HTMLElement): () => void {
         else toast("No folder yet: wait for the shell prompt, then try again.");
       },
     },
+    { label: "Move Tab Left", run: () => moveActiveTab(-1) },
+    { label: "Move Tab Right", run: () => moveActiveTab(1) },
     { label: "Close Tab", run: () => term.closeTab() },
     { label: "Split Terminal", run: () => term.split() },
     { label: "New File…", run: newFile },

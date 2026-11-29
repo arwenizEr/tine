@@ -37,4 +37,27 @@ export function setTabActivity(id: number, activity: Activity): void {
   if (tabs.get().find((t) => t.id === id)?.activity !== activity) update(id, { activity });
 }
 
+/** Moves a tab to `index` in the strip (clamped); the order also is what Cmd+1..9 and restore use. */
+export function moveTab(id: number, index: number): void {
+  const list = tabs.get();
+  const from = list.findIndex((t) => t.id === id);
+  const to = Math.max(0, Math.min(index, list.length - 1));
+  if (from < 0 || from === to) return;
+  const rest = list.filter((t) => t.id !== id);
+  tabs.set([...rest.slice(0, to), list[from], ...rest.slice(to)]);
+}
+
+/** Moves the active tab one place left (-1) or right (1). */
+export function moveActiveTab(step: -1 | 1): void {
+  const id = activeTabId.get();
+  if (id !== null) moveTab(id, tabs.get().findIndex((t) => t.id === id) + step);
+}
+
+/**
+ * Where a tab dragged to `x` belongs, from the other tabs' boxes left to right: after every
+ * one whose middle is left of `x`. Middles, so tabs of unequal width do not swap back and forth.
+ */
+export const dropIndex = (others: readonly { left: number; width: number }[], x: number): number =>
+  others.filter((o) => o.left + o.width / 2 < x).length;
+
 export const activeCwd = (): string | null => tabs.get().find((t) => t.id === activeTabId.get())?.cwd ?? null;

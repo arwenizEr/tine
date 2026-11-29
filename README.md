@@ -23,7 +23,7 @@ Run Claude Code, Codex or any CLI agent and review its changes live, on one scre
 - **Follow mode:** opens each diff as the agent writes it, without taking focus from the terminal.
 - **Agent status:** tabs show when an agent is working, done, or waiting for your permission.
 - **Point at code:** select lines and press Cmd+L to send `path:12-18` to the agent.
-- **Full terminal:** tabs, split view, command blocks, clickable paths, GPU rendering.
+- **Full terminal:** tabs you can drag into order, split view, command blocks, clickable paths, GPU rendering.
 - **Files:** a tree that follows your shell, previews, light editing, search in files, Open in Editor (VS Code, Cursor, Zed).
 - **Web panel:** docs, a dev server or a video in place of the viewer, with bookmarks.
 - **Restricted tabs (macOS; Linux with bubblewrap):** a shell where every tool works, but writes only to its folder and a private copy of your home, and cannot read your keys.
