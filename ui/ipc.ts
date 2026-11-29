@@ -78,6 +78,12 @@ export type PtyExit = { pty_id: number; code: number | null };
 export const onPtyExit = (handler: (e: PtyExit) => void) =>
   tauri.event.listen<PtyExit>("pty-exit", (e) => handler(e.payload));
 
+/** Something the sandbox blocked in a restricted tab (macOS; see core/src/blocked.rs). */
+export type Blocked = { process: string; operation: string; target: string };
+
+export const onSandboxBlocked = (handler: (ptyId: number, b: Blocked) => void) =>
+  tauri.event.listen<Blocked & { pty_id: number }>("sandbox-blocked", ({ payload: { pty_id, ...b } }) => handler(pty_id, b));
+
 // --- Files ---
 
 export type Kind = "file" | "dir" | "other";

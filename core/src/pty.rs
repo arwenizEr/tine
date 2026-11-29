@@ -110,6 +110,7 @@ impl PtyManager {
                 .ok_or_else(|| AppError::new("sandbox", "a sandboxed tab needs a folder"))?;
             Ok::<_, AppError>((home, dir))
         };
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
         let mut container = None;
         let mut cmd = match sandbox {
             None => CommandBuilder::new(shell),
@@ -150,6 +151,7 @@ impl PtyManager {
             }
             Some(Sandbox::Restricted(mut policy)) => {
                 let (home, dir) = sandboxed()?;
+                policy.tab = Some(id);
                 policy.deny_write.extend(self.integration_dir.clone());
                 let prefix = sandbox::wrapper(Path::new(dir), Path::new(&home), &policy)?;
                 let mut c = CommandBuilder::new(&prefix[0]);
@@ -229,7 +231,6 @@ impl PtyManager {
 
         let mut reader = pair.master.try_clone_reader().map_err(AppError::io)?;
         let writer = pair.master.take_writer().map_err(AppError::io)?;
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
         let session = Session {
             killer: Mutex::new(child.clone_killer()),
             master: Mutex::new(pair.master),
@@ -623,6 +624,47 @@ mod tests {
         ] {
             assert_ne!(code(denied), "0", "{denied} should be denied: {text:?}");
         }
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn blocked_things_are_reported_with_their_tab() {
+        use crate::fs::tests::TempDir;
+        let (cwd, outside) = (TempDir::new(), TempDir::new());
+        let (tx, seen) = mpsc::channel();
+        crate::blocked::watch(move |id, b| {
+            let _ = tx.send((id, b));
+        })
+        .unwrap();
+        let mgr = PtyManager::default();
+        let id = mgr
+            .spawn_shell(
+                "/bin/zsh",
+                Some(cwd.0.to_string_lossy().into_owned()),
+                None,
+                Some(Sandbox::Restricted(sandbox::Policy::default())),
+                80,
+                24,
+                |_| {},
+                |_, _| {},
+            )
+            .unwrap();
+        // `log stream` takes a moment to start, and reports nothing from before; new names,
+        // because the kernel leaves out repeats.
+        let found = (0..40).any(|n| {
+            let target = outside.path(&format!("probe{n}"));
+            mgr.write(id, format!("touch '{}'\r", target.display()).as_bytes())
+                .unwrap();
+            thread::sleep(Duration::from_millis(500));
+            seen.try_iter().any(|(tab, b)| {
+                tab == id
+                    && b.process == "touch"
+                    && b.operation.starts_with("file-write")
+                    && b.target.contains("probe")
+            })
+        });
+        mgr.kill(id).unwrap();
+        assert!(found, "no report of a blocked write");
     }
 
     #[test]

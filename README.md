@@ -86,6 +86,7 @@ palette = "cmd+shift+p"
 - **Own home.** `HOME` is a private copy of your home: your dotfiles and tool configs (`~/.config`, `~/.gitconfig`, `~/.claude`, `~/.cargo`, ...) are copied once as APFS clones, so tools find their settings and write their state without changing the real ones. Toolchains (`~/.rustup`, `~/.nvm`) and your visible folders are linked read-only; `~/.cache` and `~/Library/Caches` start empty. The copy lives in tine's app data (`sandbox-home`); **Reset Sandbox Home…** starts it over from your current home.
 - **Writes** go only to the tab's folder, the private home and temp folders. In repos that existed when the tab opened, `.git/hooks` and `.git/config` stay read-only, because your normal git would run them later; repos made in the tab (`git init`, `clone`, `cargo new`) are its own.
 - **Secrets** stay out: no `~/.ssh`, `~/.aws`, `~/.gnupg`, credential files, keychain, browser cookies, or Docker's VM. Tools that need your logins (`gh`, `claude`, `git push`) need `secrets = true`.
+- **What was blocked** is counted on the tab (🔒3), and **Show What Was Blocked** lists it with the setting that would allow it. Nothing is allowed by itself. macOS only; needs an administrator account, which macOS requires to read its log.
 - **No way out** through `open`, AppleScript, `launchctl` or local sockets such as Docker's; `sudo` and other setuid programs do not run.
 - It refuses to start in your home folder, its parents, `~/Library` or a hidden folder in your home.
 
