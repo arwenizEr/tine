@@ -1,3 +1,4 @@
+use crate::devcontainer::{self, Dev};
 use crate::error::AppError;
 use crate::sandbox::{self, Sandbox};
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
@@ -33,6 +34,14 @@ pub fn install_shell_integration(dir: &Path) -> io::Result<()> {
     std::fs::write(dir.join(".zshenv"), ZSH_INTEGRATION)?;
     std::fs::write(dir.join("integration.bash"), BASH_INTEGRATION)
 }
+
+/// Builds an image in the tab, where its output shows, then becomes `docker run`. A failed
+/// build waits, because the tab closes with its program.
+const BUILD_THEN_RUN: &str = r#"d=$1 network=$2 tag=$3 file=$4 context=$5; shift 5
+"$d" build --force-rm --network "$network" -t "$tag" -f "$file" "$context" || {
+  printf '\ntine: the devcontainer did not build. Press Enter to close this tab. '
+  read -r _; exit 1; }
+exec "$d" "$@""#;
 
 #[derive(Default)]
 pub struct PtyManager {
@@ -130,6 +139,21 @@ impl PtyManager {
                     .filter(|i| sandbox::image_exists(&docker, i))
                 {
                     iso.image = saved.clone();
+                    iso.devcontainer = false;
+                }
+                let mut build = None;
+                if iso.devcontainer {
+                    match devcontainer::load(Path::new(dir))? {
+                        Some(Dev::Image(image)) => iso.image = image,
+                        Some(Dev::Build {
+                            dockerfile,
+                            context,
+                        }) => {
+                            iso.image = sandbox::dev_image(Path::new(dir));
+                            build = Some((dockerfile, context));
+                        }
+                        None => {}
+                    }
                 }
                 // Docker would refuse to start the tab over a port another one has.
                 iso.ports.retain(|port| {
@@ -147,7 +171,18 @@ impl PtyManager {
                     self.integration_dir.as_deref(),
                     &iso,
                 )?;
-                let mut c = CommandBuilder::new(&docker);
+                let mut c = match build {
+                    None => CommandBuilder::new(&docker),
+                    Some((dockerfile, context)) => {
+                        let mut c = CommandBuilder::new("/bin/sh");
+                        c.args(["-c", BUILD_THEN_RUN, "sh"]);
+                        c.arg(&docker);
+                        c.args([if iso.network { "default" } else { "none" }, &iso.image]);
+                        c.arg(dockerfile);
+                        c.arg(context);
+                        c
+                    }
+                };
                 c.args(args);
                 // Passed by name in `isolated_args`, so the value never shows on a command line.
                 if let Some(token) = &iso.caio {
@@ -731,6 +766,7 @@ mod tests {
             memory: Some("256m".into()),
             cpus: Some(1.5),
             ports: vec![],
+            devcontainer: false,
         };
         let id = mgr
             .spawn_shell(
@@ -851,6 +887,7 @@ mod tests {
             memory: None,
             cpus: None,
             ports: vec![taken_port, port],
+            devcontainer: false,
         };
         let id = mgr
             .spawn_shell(
@@ -890,6 +927,78 @@ mod tests {
         assert_eq!(got, "from-the-tab");
     }
 
+    /// The folder's Dockerfile is built in the tab; one that fails says so and waits.
+    #[test]
+    fn isolated_tab_builds_the_folders_devcontainer() {
+        let Some(docker) = sandbox::docker().filter(|d| {
+            std::process::Command::new(d)
+                .arg("info")
+                .output()
+                .is_ok_and(|o| o.status.success())
+        }) else {
+            eprintln!("skipping: Docker is not running");
+            return;
+        };
+        let cwd = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("dev-test-{}", std::process::id()));
+        std::fs::create_dir_all(cwd.join(".devcontainer")).unwrap();
+        std::fs::write(
+            cwd.join(".devcontainer/devcontainer.json"),
+            "{ \"build\": { \"dockerfile\": \"Dockerfile\" }, } // x",
+        )
+        .unwrap();
+        let mgr = PtyManager::default();
+        let open = |dockerfile: &str| {
+            std::fs::write(
+                cwd.join(".devcontainer/Dockerfile"),
+                format!("FROM {}\n{dockerfile}\n", crate::settings::SANDBOX_IMAGE),
+            )
+            .unwrap();
+            let (tx, out) = mpsc::channel();
+            let iso = sandbox::Isolated {
+                image: "unused".into(),
+                network: false,
+                keep: false,
+                caio: None,
+                memory: None,
+                cpus: None,
+                ports: vec![],
+                devcontainer: true,
+            };
+            let id = mgr
+                .spawn_shell(
+                    "/bin/zsh",
+                    Some(cwd.to_string_lossy().into_owned()),
+                    None,
+                    Some(Sandbox::Isolated(iso)),
+                    200,
+                    24,
+                    move |b| {
+                        let _ = tx.send(b);
+                    },
+                    |_, _| {},
+                )
+                .unwrap();
+            (id, out)
+        };
+        let (id, out) = open(
+            "RUN echo built > /made-by-build; if timeout 5 bash -c 'echo > /dev/tcp/1.1.1.1/80'; then exit 1; fi",
+        );
+        mgr.write(id, b"cat /made-by-build; echo ok_$((40+2))\r")
+            .unwrap();
+        let text = wait_for(&out, "ok_42");
+        assert!(text.contains("\rbuilt\r"), "{text:?}");
+        mgr.kill(id).unwrap();
+        let (id, out) = open("RUN exit 3");
+        wait_for(&out, "did not build");
+        mgr.kill(id).unwrap();
+        let _ = std::process::Command::new(docker)
+            .args(["rmi", "-f", &sandbox::dev_image(&cwd)])
+            .output();
+        let _ = std::fs::remove_dir_all(&cwd);
+    }
+
     /// Kept isolated tabs: what a tab installs outside /work is there in the next one,
     /// whether the tab was closed or its shell exited. Needs a running Docker.
     #[test]
@@ -919,6 +1028,7 @@ mod tests {
                 memory: None,
                 cpus: None,
                 ports: vec![],
+                devcontainer: false,
             };
             let id = mgr
                 .spawn_shell(
@@ -1014,6 +1124,7 @@ mod tests {
                 memory: None,
                 cpus: None,
                 ports: vec![],
+                devcontainer: false,
             };
             let id = mgr
                 .spawn_shell(

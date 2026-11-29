@@ -26,6 +26,7 @@ npm run tauri dev
 | `core/` | Rust engine on Tauri 2: PTYs (`portable-pty`), git (`git2`), file watching (`notify`), settings |
 | `core/src/lib.rs` | Every command the interface can call |
 | `core/src/blocked.rs` | What the sandbox blocked, from the macOS log |
+| `core/src/devcontainer.rs` | The image a folder's devcontainer.json names |
 | `core/src/proxy.rs` | The https proxy behind `allow_hosts` |
 | `core/src/sandbox.rs` | The Seatbelt profile for restricted tabs |
 | `core/shell-integration/` | zsh and bash scripts that report the folder and command boundaries |

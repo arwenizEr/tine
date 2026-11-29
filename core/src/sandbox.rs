@@ -40,6 +40,8 @@ pub struct Isolated {
     pub cpus: Option<f64>,
     /// Published on 127.0.0.1, so a server in the tab can be opened on this machine.
     pub ports: Vec<u16>,
+    /// Takes the image from the folder's devcontainer.json when it has one.
+    pub devcontainer: bool,
 }
 
 /// Enough for parallel builds; a fork bomb stops here instead of taking Docker's VM down.
@@ -488,6 +490,15 @@ pub fn isolated_args(
 
 /// The image a kept isolated tab for `cwd` is saved as: one per folder, by its real path.
 pub fn keep_image(cwd: &Path) -> String {
+    format!("tine-keep:{}", folder_hash(cwd))
+}
+
+/// The image built from `cwd`'s devcontainer.json.
+pub fn dev_image(cwd: &Path) -> String {
+    format!("tine-dev:{}", folder_hash(cwd))
+}
+
+fn folder_hash(cwd: &Path) -> String {
     let path = fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
     // FNV-1a: stable across Rust versions, unlike DefaultHasher.
     let hash = path
@@ -497,7 +508,7 @@ pub fn keep_image(cwd: &Path) -> String {
         .fold(0xcbf29ce484222325u64, |h, b| {
             (h ^ u64::from(*b)).wrapping_mul(0x100000001b3)
         });
-    format!("tine-keep:{hash:016x}")
+    format!("{hash:016x}")
 }
 
 pub fn image_exists(docker: &Path, image: &str) -> bool {
@@ -707,6 +718,7 @@ mod tests {
             memory: None,
             cpus: None,
             ports: vec![],
+            devcontainer: false,
         };
         let (a, name) = isolated_args(&dir.0, Path::new("/nonexistent-home"), None, &iso).unwrap();
         let s = a.join(" ");
@@ -735,6 +747,7 @@ mod tests {
             memory: None,
             cpus: None,
             ports: vec![3000],
+            devcontainer: false,
         };
         let off = isolated_args(&dir.0, Path::new("/x"), None, &with_caio(false))
             .unwrap()
@@ -772,6 +785,7 @@ mod tests {
             memory: None,
             cpus: None,
             ports: vec![],
+            devcontainer: false,
         };
         assert_eq!(
             isolated_args(&dir.0, Path::new("/x"), None, &bad)
