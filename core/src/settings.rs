@@ -37,6 +37,8 @@ pub struct Caio {
 #[serde(default, deny_unknown_fields)]
 pub struct Sandbox {
     pub network: Option<bool>,
+    /// Hosts reachable over https, with the rest of the network off (see proxy.rs).
+    pub allow_hosts: Vec<String>,
     /// Local TCP ports a restricted tab may reach with the network off.
     pub local_ports: Vec<u16>,
     /// Image for isolated tabs; it needs bash.
@@ -55,6 +57,13 @@ pub struct Sandbox {
     pub shared: Vec<String>,
     /// Folders whose tabs always open restricted, whatever opens them.
     pub folders: Vec<String>,
+}
+
+impl Sandbox {
+    /// Whether the whole network is open; a host list alone closes the rest.
+    pub fn open_network(&self) -> bool {
+        self.network.unwrap_or(self.allow_hosts.is_empty())
+    }
 }
 
 pub const SANDBOX_IMAGE: &str = "debian:stable-slim";
@@ -127,6 +136,7 @@ const TEMPLATE: &str = r#"# tine settings. Saved changes apply at once; delete a
 # Isolated: the shell runs as root in a Docker container that sees only its folder.
 # [sandbox]
 # network = true
+# allow_hosts = ["github.com", "*.npmjs.org"]  # restricted tabs reach only these, over https
 # local_ports = [3920]       # restricted tabs reach these on localhost even with network off
 # image = "debian:stable-slim"  # isolated tabs; needs bash
 # memory = "4g"            # limits for each isolated tab; unset: what Docker's VM has
@@ -258,6 +268,21 @@ fn parse(text: &str) -> Result<Settings, AppError> {
         return Err(AppError::new(
             "invalid_settings",
             "sandbox.local_ports cannot hold 0",
+        ));
+    }
+    let hosts = &settings.sandbox.allow_hosts;
+    if let Some(bad) = hosts.iter().find(|h| !crate::proxy::valid_host(h)) {
+        return Err(AppError::new(
+            "invalid_settings",
+            format!(
+                "sandbox.allow_hosts takes names such as \"github.com\" or \"*.npmjs.org\", not \"{bad}\""
+            ),
+        ));
+    }
+    if !hosts.is_empty() && settings.sandbox.network == Some(true) {
+        return Err(AppError::new(
+            "invalid_settings",
+            "sandbox.network = true opens every host: remove it or allow_hosts",
         ));
     }
     if let Some(size) = settings.font_size
@@ -437,6 +462,8 @@ mod tests {
             "[sandbox]\nlocal_ports = [0]",
             "[caio]\npath = \"projects/compactaio\"",
             "[sandbox]\nlocal_ports = [70000]",
+            "[sandbox]\nallow_hosts = [\"https://x.y\"]",
+            "[sandbox]\nnetwork = true\nallow_hosts = [\"x.y\"]",
             "[sandbox]\nmemory = \"lots\"",
             "[sandbox]\nmemory = \"0g\"",
             "[sandbox]\nmemory = \"--privileged\"",
@@ -449,5 +476,14 @@ mod tests {
             assert_eq!(err.code, "invalid_settings", "{bad}");
             assert!(!err.message.is_empty());
         }
+    }
+
+    #[test]
+    fn a_host_list_closes_the_rest_of_the_network() {
+        let open = |text| parse(text).unwrap().sandbox.open_network();
+        assert!(open(""));
+        assert!(!open("[sandbox]\nallow_hosts = [\"x.y\"]"));
+        assert!(!open("[sandbox]\nnetwork = false\nallow_hosts = [\"x.y\"]"));
+        assert!(!open("[sandbox]\nnetwork = false"));
     }
 }

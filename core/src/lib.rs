@@ -3,6 +3,7 @@ mod caio;
 mod error;
 mod fs;
 mod git;
+mod proxy;
 mod pty;
 mod sandbox;
 mod settings;
@@ -128,7 +129,7 @@ fn restricted_policy(
             .map(Path::to_path_buf)
             .into_iter()
             .collect(),
-        network: s.network.unwrap_or(true),
+        network: s.open_network(),
         local_ports: s.local_ports.clone(),
         secrets,
         sockets,
@@ -353,6 +354,11 @@ async fn pty_spawn(
             if s.caio.path.is_some() {
                 policy.local_ports.push(caio::PORT);
             }
+            if !s.sandbox.allow_hosts.is_empty() {
+                let port = proxy::port_for(&s.sandbox.allow_hosts)?;
+                policy.local_ports.push(port);
+                policy.env.extend(proxy::env(port));
+            }
             // Started by the first restricted tab. Without it the tab works the same, unreported.
             static WATCH: std::sync::Once = std::sync::Once::new();
             let handle = app.clone();
@@ -367,11 +373,11 @@ async fn pty_spawn(
             let s = settings::load(&settings_path(&app)?)
                 .map_err(|e| AppError::new("sandbox", format!("settings: {}", e.message)))?;
             Some(sandbox::Sandbox::Isolated(sandbox::Isolated {
+                network: s.sandbox.open_network(),
                 image: s
                     .sandbox
                     .image
                     .unwrap_or_else(|| settings::SANDBOX_IMAGE.into()),
-                network: s.sandbox.network.unwrap_or(true),
                 keep: s.sandbox.keep.unwrap_or(false),
                 memory: s.sandbox.memory,
                 cpus: s.sandbox.cpus,
