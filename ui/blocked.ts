@@ -17,7 +17,7 @@ function advice(b: Blocked): string {
   if (op.startsWith("network")) {
     return target.startsWith("/")
       ? "Local sockets stay closed, such as Docker's. `secrets = true` opens ssh-agent's."
-      : "`network = true` opens the network; `local_ports = [<port>]` only a port on localhost.";
+      : "`network = true` opens the network, `allow_hosts = [\"<host>\"]` only a host, `local_ports = [<port>]` only a port on localhost.";
   }
   return ALWAYS;
 }

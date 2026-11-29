@@ -94,12 +94,15 @@ palette = "cmd+shift+p"
 [sandbox]
 secrets = true                # keychain, ssh-agent, ~/.ssh, ~/.aws, ...: default false
 network = false               # default true
+allow_hosts = ["github.com", "*.npmjs.org"]  # instead of network: only these, over https
 local_ports = [3920]          # reachable on localhost even with network off: a docs server, a database
 writable = ["~/data"]         # real folders writable besides the tab's
 deny_read = ["~/secrets"]     # added to the built-in list
 shared = [".pyenv"]           # linked read-only instead of copied, like ~/.rustup
 folders = ["~/untrusted"]     # tabs opened here are always restricted
 ```
+
+With `allow_hosts`, restricted tabs reach only those hosts, over https, through a proxy in tine (`HTTPS_PROXY` is set for you); everything else is closed, DNS included. `github.com` is that host alone, `*.github.com` every host below it. Tools that ignore proxy variables, ssh and plain http do not get through. It limits where data can go, not what: a listed host that takes uploads (a git host, a package registry) can still be sent your files. macOS only; isolated tabs have no internet while it is set.
 
 Tabs tine opens in a `folders` entry (new tab, split, Open Terminal Here, restore) are always restricted, and a normal tab that `cd`s into one is warned. **Reset Sandbox Home…** in the command palette deletes the private home, so the next restricted tab copies your current config.
 
