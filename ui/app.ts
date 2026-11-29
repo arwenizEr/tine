@@ -281,7 +281,8 @@ export function mountApp(root: HTMLElement): () => void {
     const path = settingsPath.get();
     if (path) void fsWatch(dirname(path)).catch(() => {});
   });
-  const settingsListener = onFsChanged(({ paths }) => {
+  const settingsListener = onFsChanged(({ root: dir, paths }) => {
+    caio.offerIndex(dir, paths);
     const path = settingsPath.get();
     if (path && paths.includes(path)) void loadSettings();
   });

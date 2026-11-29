@@ -1,11 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answerMarkdown, parseQuery, searchMarkdown } from "./format.ts";
+import { answerMarkdown, changedLockfile, parseQuery, searchMarkdown } from "./format.ts";
 
 test("parseQuery takes a library prefix", () => {
   assert.deepEqual(parseQuery("zod: string min length"), { library: "zod", query: "string min length" });
   assert.deepEqual(parseQuery("@tanstack/react-query: retry"), { library: "@tanstack/react-query", query: "retry" });
   assert.deepEqual(parseQuery("  retry with backoff "), { query: "retry with backoff" });
+});
+
+test("changedLockfile finds a lockfile of the folder itself", () => {
+  assert.equal(changedLockfile("/p", ["/p/a.ts", "/p/uv.lock"]), "uv.lock");
+  assert.equal(changedLockfile("/p", ["/p/sub/uv.lock", "/p/my-uv.lock", "/p"]), undefined);
 });
 
 test("searchMarkdown shows version source, notes and each result with its source", () => {
