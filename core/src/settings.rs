@@ -48,6 +48,8 @@ pub struct Sandbox {
     pub cpus: Option<f64>,
     /// Ports of isolated tabs published on 127.0.0.1.
     pub ports: BTreeSet<u16>,
+    /// Isolated tabs take their image from the folder's devcontainer.json.
+    pub devcontainer: Option<bool>,
     /// Isolated tabs keep what was installed in them, per folder.
     pub keep: Option<bool>,
     /// Lets tools use your keys: the keychain, ssh-agent and SANDBOX_DENY_READ.
@@ -144,6 +146,7 @@ const TEMPLATE: &str = r#"# tine settings. Saved changes apply at once; delete a
 # memory = "4g"            # limits for each isolated tab; unset: what Docker's VM has
 # cpus = 2
 # ports = [3000]            # isolated tabs: open a server there as localhost:3000
+# devcontainer = false       # true: isolated tabs use the image of the folder's devcontainer.json
 # keep = false               # true: isolated tabs keep what you install, per folder
 # secrets = false            # true: tools may use the keychain, ssh-agent, ~/.ssh, ~/.aws, ...
 # writable = []              # real folders writable besides the tab's

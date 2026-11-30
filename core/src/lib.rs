@@ -1,5 +1,6 @@
 mod blocked;
 mod caio;
+mod devcontainer;
 mod error;
 mod fs;
 mod git;
@@ -382,6 +383,7 @@ async fn pty_spawn(
                 memory: s.sandbox.memory,
                 cpus: s.sandbox.cpus,
                 ports: s.sandbox.ports.into_iter().collect(),
+                devcontainer: s.sandbox.devcontainer.unwrap_or(false),
                 // Best effort: without Caio running the tab still opens, just without it.
                 caio: caio(&app).ok().and_then(|c| {
                     let docker = sandbox::docker()?;

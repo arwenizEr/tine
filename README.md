@@ -119,6 +119,7 @@ This protects against mistakes and careless tools, not against code written to b
 - `network = false` under `[sandbox]` cuts the network; `image = "..."` picks another image with bash.
 - Each tab is held to 4096 processes and cannot gain privileges through setuid programs, so a fork bomb stays in the tab. `memory = "4g"` and `cpus = 2` under `[sandbox]` limit those too; unset, a tab can use all that Docker's VM has.
 - `ports = [3000]` under `[sandbox]` publishes a port on 127.0.0.1, so a dev server in the tab opens as `localhost:3000` here. The server must listen on `0.0.0.0` (`vite --host`, for example), and a port already in use is left out with a note. Needs the network on.
+- `devcontainer = true` under `[sandbox]` takes the image from the folder's `devcontainer.json`: its `image`, or its Dockerfile, built in the tab (without network when the network is off). The image needs bash. Nothing else in that file is used: no mounts, `runArgs`, features, build arguments or commands. The folder then picks the image, so it can start from any image your Docker has, kept ones of other folders included.
 - Closing the tab removes the container. Containers left by a crashed tine are removed when tine starts.
 - What you install is gone when the tab closes, unless `keep = true` under `[sandbox]`: then each folder's container is saved as an image when its tab ends and the next isolated tab there starts from it. **Reset Isolated Tabs Here** goes back to the plain image.
 
