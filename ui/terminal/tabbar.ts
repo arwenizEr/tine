@@ -1,8 +1,11 @@
 import { caio, start as startCaio } from "../caio/index.ts";
 import { commands } from "../state/commands.ts";
-import { activeTabId, splitPair, tabs } from "../state/tabs.ts";
+import { activeTabId, dropIndex, moveTab, splitPair, tabs } from "../state/tabs.ts";
 
-/** Renders the tab strip from state; clicks call back into the terminal panel. */
+/** A press that moves less than this is a click. */
+const DRAG_PX = 5;
+
+/** Renders the tab strip from state; clicks call back into the terminal panel. Dragging reorders. */
 export function mountTabBar(
   root: HTMLElement,
   actions: { select(id: number): void; close(id: number): void; create(): void },
@@ -11,13 +14,45 @@ export function mountTabBar(
   bar.className = "tabbar";
   root.append(bar);
 
+  // Pointer events on the bar, not HTML drag and drop on a tab: the tabs are drawn anew on
+  // every change (a busy agent, the reordering itself), which would end a drag of theirs.
+  let dragging: number | null = null;
+  bar.onpointerdown = (down) => {
+    const target = down.target as Element;
+    const pressed = target.closest<HTMLElement>(".tab");
+    if (down.button !== 0 || !pressed || target.closest("button")) return;
+    const id = Number(pressed.dataset.id);
+    bar.onpointermove = (move) => {
+      if (dragging === null) {
+        if (Math.abs(move.clientX - down.clientX) < DRAG_PX) return;
+        dragging = id;
+        bar.setPointerCapture(down.pointerId); // only now: capturing on press would eat the click
+        render();
+      }
+      const others = [...bar.querySelectorAll<HTMLElement>(".tab")].filter((el) => el.dataset.id !== String(id));
+      moveTab(id, dropIndex(others.map((el) => el.getBoundingClientRect()), move.clientX));
+    };
+    const end = () => {
+      bar.onpointermove = bar.onpointerup = bar.onpointercancel = bar.onpointerleave = null;
+      if (dragging === null) return;
+      dragging = null;
+      render();
+    };
+    bar.onpointerup = bar.onpointercancel = end;
+    // A press that leaves the bar before it became a drag is not captured, so its release is not seen.
+    bar.onpointerleave = () => {
+      if (dragging === null) end();
+    };
+  };
+
   const render = () => {
     const active = activeTabId.get();
     bar.replaceChildren(
       ...tabs.get().map((tab) => {
         const el = document.createElement("div");
         const shown = tab.id !== active && splitPair.get()?.includes(tab.id);
-        el.className = "tab" + (tab.id === active ? " active" : shown ? " shown" : "");
+        el.className = "tab" + (tab.id === active ? " active" : shown ? " shown" : "") + (tab.id === dragging ? " dragging" : "");
+        el.dataset.id = String(tab.id);
         el.title = tab.title;
         const label = document.createElement("span");
         label.className = "tab-title";
