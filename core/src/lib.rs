@@ -381,6 +381,7 @@ async fn pty_spawn(
                 keep: s.sandbox.keep.unwrap_or(false),
                 memory: s.sandbox.memory,
                 cpus: s.sandbox.cpus,
+                ports: s.sandbox.ports.into_iter().collect(),
                 // Best effort: without Caio running the tab still opens, just without it.
                 caio: caio(&app).ok().and_then(|c| {
                     let docker = sandbox::docker()?;

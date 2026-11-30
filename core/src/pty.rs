@@ -111,6 +111,7 @@ impl PtyManager {
             Ok::<_, AppError>((home, dir))
         };
         let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+        let mut notice = String::new();
         let mut container = None;
         let mut cmd = match sandbox {
             None => CommandBuilder::new(shell),
@@ -130,6 +131,16 @@ impl PtyManager {
                 {
                     iso.image = saved.clone();
                 }
+                // Docker would refuse to start the tab over a port another one has.
+                iso.ports.retain(|port| {
+                    let free = std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok();
+                    if !free && iso.network {
+                        notice += &format!(
+                            "tine: port {port} is in use, so this tab does not publish it\r\n"
+                        );
+                    }
+                    free
+                });
                 let (args, name) = sandbox::isolated_args(
                     Path::new(dir),
                     Path::new(&home),
@@ -239,6 +250,9 @@ impl PtyManager {
         };
         self.sessions.lock().unwrap().insert(id, Arc::new(session));
 
+        if !notice.is_empty() {
+            on_data(notice.into_bytes());
+        }
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
         thread::spawn(move || {
             let mut buf = vec![0u8; FLUSH_BYTES];
@@ -716,6 +730,7 @@ mod tests {
             caio: None,
             memory: Some("256m".into()),
             cpus: Some(1.5),
+            ports: vec![],
         };
         let id = mgr
             .spawn_shell(
@@ -800,6 +815,81 @@ mod tests {
         assert!(left.stdout.is_empty(), "orphan {id} was not swept");
     }
 
+    /// Needs a running Docker and, for its perl, the image to have it (debian:stable-slim does).
+    #[test]
+    fn isolated_tab_publishes_free_ports_on_localhost() {
+        if !sandbox::docker().is_some_and(|d| {
+            std::process::Command::new(d)
+                .arg("info")
+                .output()
+                .is_ok_and(|o| o.status.success())
+        }) {
+            eprintln!("skipping: Docker is not running");
+            return;
+        }
+        let cwd = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("ports-test-{}", std::process::id()));
+        std::fs::create_dir_all(&cwd).unwrap();
+        let pick = || std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let taken = pick();
+        let taken_port = taken.local_addr().unwrap().port();
+        let port = pick().local_addr().unwrap().port();
+        std::fs::write(
+            cwd.join("serve.pl"),
+            "use IO::Socket::INET; my $s = IO::Socket::INET->new(Listen => 5, LocalAddr => '0.0.0.0', LocalPort => shift, ReuseAddr => 1) or die;\
+             print \"up_\", 40 + 2, \"\\n\"; while (my $c = $s->accept) { print $c \"from-the-tab\"; close $c }",
+        )
+        .unwrap();
+        let mgr = PtyManager::default();
+        let (tx, out) = mpsc::channel();
+        let iso = sandbox::Isolated {
+            image: crate::settings::SANDBOX_IMAGE.into(),
+            network: true,
+            keep: false,
+            caio: None,
+            memory: None,
+            cpus: None,
+            ports: vec![taken_port, port],
+        };
+        let id = mgr
+            .spawn_shell(
+                "/bin/zsh",
+                Some(cwd.to_string_lossy().into_owned()),
+                None,
+                Some(Sandbox::Isolated(iso)),
+                200,
+                24,
+                move |b| {
+                    let _ = tx.send(b);
+                },
+                |_, _| {},
+            )
+            .unwrap();
+        mgr.write(id, format!("perl serve.pl {port}\r").as_bytes())
+            .unwrap();
+        let text = wait_for(&out, "up_42");
+        assert!(
+            text.contains(&format!("port {taken_port} is in use")),
+            "{text:?}"
+        );
+        // Docker's VM takes a moment to forward a new port.
+        let mut got = String::new();
+        for _ in 0..40 {
+            got.clear();
+            if let Ok(mut c) = std::net::TcpStream::connect(("127.0.0.1", port)) {
+                let _ = c.read_to_string(&mut got);
+            }
+            if !got.is_empty() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+        mgr.kill(id).unwrap();
+        let _ = std::fs::remove_dir_all(&cwd);
+        assert_eq!(got, "from-the-tab");
+    }
+
     /// Kept isolated tabs: what a tab installs outside /work is there in the next one,
     /// whether the tab was closed or its shell exited. Needs a running Docker.
     #[test]
@@ -828,6 +918,7 @@ mod tests {
                 caio: None,
                 memory: None,
                 cpus: None,
+                ports: vec![],
             };
             let id = mgr
                 .spawn_shell(
@@ -922,6 +1013,7 @@ mod tests {
                 caio: Some(caio.token().to_string()),
                 memory: None,
                 cpus: None,
+                ports: vec![],
             };
             let id = mgr
                 .spawn_shell(
