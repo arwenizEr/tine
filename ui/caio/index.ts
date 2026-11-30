@@ -4,7 +4,8 @@ import { caioCall, caioIndex, caioNote, caioStart, caioStatus, caioConnect, erro
 import { signal } from "../signal.ts";
 import { openDoc } from "../state/files.ts";
 import { toast } from "../components/toast.ts";
-import { answerMarkdown, parseQuery, searchMarkdown } from "./format.ts";
+import { basename } from "../paths.ts";
+import { answerMarkdown, changedLockfile, parseQuery, searchMarkdown } from "./format.ts";
 
 /** Null until the first check. */
 export const caio = signal<CaioStatus | null>(null);
@@ -56,6 +57,17 @@ export const connect = () =>
     const report = await caioConnect();
     toast(report.join("\n"));
   });
+
+const offered = new Set<string>();
+
+/** Says once per folder that its dependencies changed, when there are docs to update. */
+export function offerIndex(root: string, paths: readonly string[]): void {
+  if (!caio.get()?.up || offered.has(root)) return;
+  const file = changedLockfile(root, paths);
+  if (!file) return;
+  offered.add(root);
+  toast(`${file} changed in ${basename(root)}. “Index This Project in Caio” updates its docs.`);
+}
 
 export const index = (dir: string) =>
   attempt(async () => {

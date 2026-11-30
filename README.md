@@ -138,7 +138,7 @@ path = "~/projects/compactaio"
 - **Search Docs (Caio)…**: `zod: min length` searches zod at your project's version; without a prefix, everything. Results open in the viewer, each with its source and whether its example was verified.
 - **Check Symbol in Docs (Caio)…**: `zod string` says whether that export exists in your version, with its signature.
 - **Connect Caio to Agents** registers it as an MCP server with your agent CLIs (Claude Code today), in your home and in the private home of restricted tabs.
-- **Index This Project in Caio** indexes the active folder's dependencies at their lockfile versions.
+- **Index This Project in Caio** indexes the active folder's dependencies at their lockfile versions. When Caio runs and a lockfile of a folder open in the tree changes, tine reminds you of it once.
 - Restricted tabs reach it even with `network = false`; nothing else on the network.
 - Isolated tabs reach it as `http://caio:3920/mcp`, given to them as `CAIO_MCP_URL` with `CAIO_HTTP_TOKEN`, on an internal Docker network that holds only Caio's server (not its database). With `network = false` that is all they reach. To use it from an agent installed in the container: `claude mcp add --transport http caio "$CAIO_MCP_URL" --header "Authorization: Bearer $CAIO_HTTP_TOKEN"`.
 

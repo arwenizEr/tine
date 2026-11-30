@@ -1,5 +1,7 @@
 // Caio answers turned into Markdown for the viewer. Pure, so it is tested without Tauri.
 
+import { join } from "../paths.ts";
+
 export type Answer = Record<string, unknown>;
 const str = (v: unknown): string => (typeof v === "string" ? v : v === undefined || v === null ? "" : JSON.stringify(v));
 
@@ -8,6 +10,13 @@ export function parseQuery(input: string): { query: string; library?: string } {
   const m = /^([@\w][\w./@-]*):\s*(.+)$/.exec(input.trim());
   return m ? { library: m[1], query: m[2] } : { query: input.trim() };
 }
+
+/** The files CompactAIO reads a project's versions from (its src/version/resolve.ts). */
+const LOCKFILES = ["package-lock.json", "requirements.txt", "uv.lock", "poetry.lock", "pdm.lock", "Pipfile.lock"];
+
+/** The lockfile among the changed `paths` that is directly in `root`. */
+export const changedLockfile = (root: string, paths: readonly string[]): string | undefined =>
+  LOCKFILES.find((name) => paths.includes(join(root, name)));
 
 /** A search_docs answer as Markdown: one section per result, with its source and verification. */
 export function searchMarkdown(a: Answer): string {
